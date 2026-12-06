@@ -62,7 +62,6 @@ int main(int argc, char **argv) {
     }
 
     size_t max_n{std::min(nrows, ncols)};
-    std::println("max n = {}", max_n);
     // Get all candidate top-left corners
     std::vector<std::pair<size_t, size_t>> queue{};
     // - 1 since we need an N of at least 2, so we can ignore last row and
