@@ -15,6 +15,8 @@ const Vec = std.ArrayList;
 
 const InputError = error{
     NoInputFile,
+    NoPartNumber,
+    InvalidPartNumber,
 };
 
 fn folding_char(fold_c: u8, target: u8) ?u8 {
@@ -27,7 +29,7 @@ fn folding_char(fold_c: u8, target: u8) ?u8 {
     }
 }
 
-fn all_chars_fold(label: []u8, fold_c: u8, jump: usize) ?u8 {
+fn all_chars_fold(label: []const u8, fold_c: u8, jump: usize) ?u8 {
     var i: usize = 0;
     var c = fold_c;
     while (i < label.len) {
@@ -42,7 +44,7 @@ fn all_chars_fold(label: []u8, fold_c: u8, jump: usize) ?u8 {
 }
 
 // Figure out how many instructions are required for this label
-fn process_label(label: []u8) !u64 {
+fn process_label(label: []const u8) !u64 {
     const first_c = label[0];
     for (1..label.len) |jump| {
         if (all_chars_fold(label[jump..], first_c, jump)) |_| {
@@ -65,30 +67,53 @@ fn process_label(label: []u8) !u64 {
 }
 
 pub fn main(init: std.process.Init) !void {
-    // Read the file in
     const io = init.io;
-    var stdout_buffer: [1024]u8 = undefined;
-    var stdout_file_writer: std.Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
+    const dir = std.Io.Dir;
+    const alloc = init.arena.allocator();
 
-    const args = try init.minimal.args.toSlice(init.arena.allocator());
-    if (args.len != 2) {
+    // Validate CLI args
+    const args = try init.minimal.args.toSlice(alloc);
+    if (args.len < 2) {
         return InputError.NoInputFile;
+    } else if (args.len < 3) {
+        return InputError.NoPartNumber;
+    }
+    const part = try std.fmt.parseInt(u8, args[2], 10);
+    if (part != 1 and part != 2) {
+        return InputError.InvalidPartNumber;
     }
 
-    const file = try std.Io.Dir.openFile(std.Io.Dir.cwd(), io, args[1], .{ .mode = .read_only });
+    // Read in file
+    const file = try dir.openFile(dir.cwd(), io, args[1], .{ .mode = .read_only });
     defer file.close(io);
-    var buf: [64]u8 = undefined;
+    var buf: [100000]u8 = undefined;
     var reader = file.reader(io, &buf);
+    var lines: Vec([]const u8) = .empty;
+    defer {
+        for (lines.items) |line| alloc.free(line);
+        lines.deinit(alloc);
+    }
+    while (try reader.interface.takeDelimiter('\n')) |line| {
+        try lines.append(alloc, try alloc.dupe(u8, line));
+    }
 
     var required_instructions: u64 = 0;
-    const stdout_writer = &stdout_file_writer.interface;
-    while (try reader.interface.takeDelimiter('\n')) |raw| {
-        const instructions_needed = try process_label(raw);
-        try stdout_writer.print("{s}: {d}\n", .{ raw, instructions_needed });
-        required_instructions += instructions_needed;
+    if (part == 1) {
+        var len: usize = 0;
+        for (lines.items) |line| {
+            required_instructions += try process_label(line);
+            len += line.len;
+        }
+    } else {
+        var concatenated: Vec(u8) = .empty;
+        defer concatenated.deinit(alloc);
+        for (lines.items) |line| {
+            try concatenated.appendSlice(alloc, line);
+        }
+        required_instructions += try process_label(concatenated.items);
     }
-    try stdout_writer.print("Part 1) {d}\n", .{required_instructions});
-    try stdout_writer.flush();
+
+    std.debug.print("Part {d}) {d}\n", .{ part, required_instructions });
 }
 
 const expect = std.testing.expect;
