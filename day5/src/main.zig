@@ -31,10 +31,12 @@ pub fn main(init: std.process.Init) !void {
 
     // Tree of operations with max depth of 3
     // Need to avoid duplicating results
-    const part1_answer = try day5.sum_possibilities(instructions.items, 3, arena);
+    const part1_answer = try day5.sum_possibilities(instructions.items, 3, null, arena);
     try stdout_writer.print("Part 1): {d}\n", .{part1_answer});
 
     // Part 2
+    const part2_answer = try day5.sum_possibilities(instructions.items, null, 10000, arena);
+    try stdout_writer.print("Part 2): {d}\n", .{part2_answer});
 
     try stdout_writer.flush(); // Don't forget to flush!
 }

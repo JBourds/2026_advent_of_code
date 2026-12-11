@@ -28,12 +28,12 @@ const Op = union(enum) {
     }
 };
 
-pub fn sum_possibilities(ops: []const Op, max_ops: usize, alloc: std.mem.Allocator) !usize {
+pub fn sum_possibilities(ops: []const Op, max_ops: ?usize, max_num: ?usize, alloc: std.mem.Allocator) !usize {
     var found: Map(usize, void) = .init(alloc);
     defer found.deinit();
     var cache: Map(CacheEntry, void) = .init(alloc);
     defer cache.deinit();
-    try find_possibilities(&found, &cache, ops, 0, max_ops);
+    try find_possibilities(&found, &cache, ops, 0, max_ops, max_num);
     var sum: usize = 0;
     var it = found.keyIterator();
     while (it.next()) |num| {
@@ -53,16 +53,22 @@ pub fn perform_op(input: usize, op: Op) usize {
     };
 }
 
-pub fn find_possibilities(found: *Map(usize, void), cache: *Map(CacheEntry, void), ops: []const Op, current: usize, remaining: usize) !void {
-    if (remaining == 0) return;
+pub fn find_possibilities(found: *Map(usize, void), cache: *Map(CacheEntry, void), ops: []const Op, current: usize, remaining: ?usize, max_num: ?usize) !void {
+    if (remaining) |r| {
+        if (r == 0) return;
+    }
     for (ops) |op| {
         const r = perform_op(current, op);
+        if (r >= (max_num orelse std.math.maxInt(usize))) {
+            continue;
+        }
+        const rem = remaining orelse 0;
         // Already have precomputed results from this, skip duplicated work
-        if (try cache.fetchPut(.{ .remaining = remaining, .value = r }, {})) |_| {
+        if (try cache.fetchPut(.{ .remaining = rem, .value = r }, {})) |_| {
             continue;
         }
         try found.put(r, {});
-        try find_possibilities(found, cache, ops, r, remaining - 1);
+        try find_possibilities(found, cache, ops, r, if (rem == 0) null else rem - 1, max_num);
     }
 }
 
