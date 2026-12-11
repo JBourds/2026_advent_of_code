@@ -1,6 +1,12 @@
 const std = @import("std");
 const Io = std.Io;
 const Vec = std.ArrayList;
+const Map = std.AutoHashMap;
+
+const CacheEntry = struct {
+    remaining: usize,
+    value: usize,
+};
 
 const Op = union(enum) {
     append: u8,
@@ -22,9 +28,89 @@ const Op = union(enum) {
     }
 };
 
+pub fn sum_possibilities(ops: []const Op, max_ops: usize, alloc: std.mem.Allocator) !usize {
+    var found: Map(usize, void) = .init(alloc);
+    defer found.deinit();
+    var cache: Map(CacheEntry, void) = .init(alloc);
+    defer cache.deinit();
+    try find_possibilities(&found, &cache, ops, 0, max_ops);
+    var sum: usize = 0;
+    var it = found.keyIterator();
+    while (it.next()) |num| {
+        sum += num.*;
+    }
+    return sum;
+}
+
+pub fn perform_op(input: usize, op: Op) usize {
+    return switch (op) {
+        .append => |d| input * 10 + d,
+        .multiply => |d| input * d,
+        .divide => |d| input / d,
+        .replace => |rep| replace_digits(input, rep.target, rep.to),
+        .oct => base_10_to_octal(input),
+        .bksp => input / 10,
+    };
+}
+
+pub fn find_possibilities(found: *Map(usize, void), cache: *Map(CacheEntry, void), ops: []const Op, current: usize, remaining: usize) !void {
+    if (remaining == 0) return;
+    for (ops) |op| {
+        const r = perform_op(current, op);
+        // Already have precomputed results from this, skip duplicated work
+        if (try cache.fetchPut(.{ .remaining = remaining, .value = r }, {})) |_| {
+            continue;
+        }
+        try found.put(r, {});
+        try find_possibilities(found, cache, ops, r, remaining - 1);
+    }
+}
+
+pub fn replace_digits(num: usize, target: u8, to: u8) usize {
+    // Base Case: Last digit
+    if (num < 10) {
+        return if (num == target) to else num;
+    }
+    const digit = num % 10;
+    if (digit == target) {
+        return to + 10 * replace_digits(num / 10, target, to);
+    } else {
+        return digit + 10 * replace_digits(num / 10, target, to);
+    }
+}
+
+pub fn base_10_to_octal(num: usize) usize {
+    var sum: usize = 0;
+    const mask: usize = 0b111;
+    var i: usize = 1;
+    var acc = num;
+    while (acc > 0) {
+        sum += i * (acc & mask);
+        acc >>= 3;
+        i *= 10;
+    }
+    return sum;
+}
+
 fn parse_digit(s: []const u8) ?u8 {
     if (s.len == 0) return null;
-    return std.fmt.charToDigit(s[0], 10) catch null;
+    var i: usize = 0;
+    while (i < s.len and std.ascii.isDigit(s[i])) {
+        i += 1;
+    }
+    return std.fmt.parseInt(u8, s[0..i], 10) catch null;
+}
+
+fn read_until(s: []const u8, offset: *usize, c: u8) bool {
+    var i: usize = 0;
+    while (i < s.len and s[i] != c) {
+        i += 1;
+    }
+    if (s[i] == c) {
+        offset.* += i;
+        return true;
+    }
+    return false;
 }
 
 fn starts_with(haystack: []const u8, needle: []const u8) bool {
@@ -140,8 +226,57 @@ test "parse_op works" {
     for (inputs, outputs) |input, output| {
         if (parse_op(input)) |res| {
             if (expect(res[1].eql(output))) |_| {} else |err| {
-                std.debug.print("{any} ({s}) Expected {any} got {any}", .{ err, input, output, res[1] });
+                std.debug.print("{any} ({s}) Expected {any} got {any}\n", .{ err, input, output, res[1] });
+                return err;
             }
+        }
+    }
+}
+
+test "sum_possibilities works" {
+    const ops = [_]Op{
+        Op{ .append = 1 },
+        Op{ .multiply = 6 },
+        .oct,
+        .bksp,
+    };
+    const inputs = [_]usize{ 1, 2 };
+    const outputs = [_]usize{ 1, 11 + 6 + 1 };
+    for (inputs, outputs) |input, output| {
+        const result = try sum_possibilities(&ops, input, std.testing.allocator);
+        if (expect(result == output)) |_| {} else |err| {
+            std.debug.print("Got {d} expected {d}\n", .{ result, output });
+            return err;
+        }
+    }
+}
+
+test "base_10_octal" {
+    const inputs = [_]usize{ 0, 1, 8, 12, 64 };
+    const outputs = [_]usize{ 0, 1, 10, 14, 100 };
+    for (inputs, outputs) |input, output| {
+        const result = base_10_to_octal(input);
+        if (expect(result == output)) |_| {} else |err| {
+            std.debug.print("Got {d} expected {d}\n", .{ result, output });
+            return err;
+        }
+    }
+}
+
+test "replace works" {
+    const inputs = [_]usize{ 0, 1, 111, 1919 };
+    const ops = [_]struct { target: u8, to: u8 }{
+        .{ .target = 1, .to = 9 },
+        .{ .target = 1, .to = 9 },
+        .{ .target = 1, .to = 9 },
+        .{ .target = 1, .to = 9 },
+    };
+    const outputs = [_]usize{ 0, 9, 999, 9999 };
+    for (inputs, ops, outputs) |in, rep, out| {
+        const res = replace_digits(in, rep.target, rep.to);
+        if (expect(res == out)) |_| {} else |err| {
+            std.debug.print("Got {d} expected {d}\n", .{ res, out });
+            return err;
         }
     }
 }

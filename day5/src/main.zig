@@ -29,6 +29,11 @@ pub fn main(init: std.process.Init) !void {
     defer instructions.deinit(arena);
     try stdout_writer.print("Parsed {d} instructions: {any}\n", .{ instructions.items.len, instructions.items });
 
+    // Tree of operations with max depth of 3
+    // Need to avoid duplicating results
+    const part1_answer = try day5.sum_possibilities(instructions.items, 3, arena);
+    try stdout_writer.print("Part 1): {d}\n", .{part1_answer});
+
     // Part 2
 
     try stdout_writer.flush(); // Don't forget to flush!
