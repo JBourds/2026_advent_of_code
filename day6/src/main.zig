@@ -20,10 +20,9 @@ pub fn main(init: std.process.Init) !void {
     var stdout_file_writer: Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
     const stdout_writer = &stdout_file_writer.interface;
     const connections = try day6.parse_input(Io.Dir.cwd(), args[1], io, arena);
-    var it = connections.iterator();
-    while (it.next()) |entry| {
-        std.debug.print("{d}: {any}\n", .{ entry.key_ptr.*, entry.value_ptr.* });
-    }
+
+    const middle: usize = try day6.find_middle_light(&connections, arena);
+    try stdout_writer.print("Part 1: Middle light is {d}\n", .{middle});
 
     try stdout_writer.flush();
 }
