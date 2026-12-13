@@ -101,7 +101,14 @@ pub fn update_connections(row: *const Row, conns: *Map(usize, Connections)) !voi
     }
 }
 
-pub fn find_middle_light(conns: *const Map(usize, Connections), alloc: std.mem.Allocator) !usize {
+pub fn distance_from_corners(light: usize, memos: *[3]Map(usize, usize)) ?[3]usize {
+    const c1 = memos[0].get(light) orelse return null;
+    const c2 = memos[1].get(light) orelse return null;
+    const c3 = memos[2].get(light) orelse return null;
+    return .{ c1, c2, c3 };
+}
+
+pub fn part1_challenge(conns: *const Map(usize, Connections), alloc: std.mem.Allocator) !usize {
     var memos: [3]Map(usize, usize) = @splat(.init(alloc));
     defer for (&memos) |*memo| memo.deinit();
     var key_iter = conns.keyIterator();
@@ -114,28 +121,32 @@ pub fn find_middle_light(conns: *const Map(usize, Connections), alloc: std.mem.A
         if (entry.value_ptr.num_neighbors() == 2) {
             const memo = &memos[corner_number];
             try memo.put(entry.key_ptr.*, 0);
-            try mark_distances(entry.key_ptr.*, 1, conns, memo);
+            try part1_mark_distances(entry.key_ptr.*, 1, conns, memo);
             corner_number += 1;
             if (corner_number == 3) break;
         }
     }
 
+    // Part 1 Answer: Find one point with the same distance
     key_iter = conns.keyIterator();
     while (key_iter.next()) |k| {
-        const c1 = memos[0].get(k.*);
-        const c2 = memos[1].get(k.*);
-        const c3 = memos[2].get(k.*);
-        if (c1 != null and c1 == c2 and c2 == c3) {
-            std.debug.print("{d}: ({d}, {d}, {d})\n", .{ k.*, c1.?, c2.?, c3.? });
+        const c1, const c2, const c3 = distance_from_corners(k.*, &memos) orelse continue;
+        if (c1 == c2 and c2 == c3) {
+            std.debug.print("{d}: ({d}, {d}, {d})\n", .{ k.*, c1, c2, c3 });
             return k.*;
         }
     }
+
     return ConnectionError.NoMiddleLight;
 }
 
-pub fn mark_distances(light: usize, n: usize, conns: *const Map(usize, Connections), memo: *Map(usize, usize)) !void {
+pub fn get_grid_dim(n: usize) usize {
+    return @as(usize, @intFromFloat(@sqrt(@as(f64, @floatFromInt(n)))));
+}
+
+pub fn part1_mark_distances(light: usize, n: usize, conns: *const Map(usize, Connections), memo: *Map(usize, usize)) !void {
     // Only need to travel N - 1 from a corner to find middle light
-    const max_distance: usize = @as(usize, @intFromFloat(@sqrt(@as(f64, @floatFromInt(conns.count())))));
+    const max_distance: usize = get_grid_dim(conns.count());
     if (n >= max_distance) return;
 
     const entry = conns.getPtr(light) orelse return ConnectionError.InvalidNeighbor;
@@ -146,7 +157,7 @@ pub fn mark_distances(light: usize, n: usize, conns: *const Map(usize, Connectio
         const candidate_solution = light_memo + 1;
         if (candidate_solution < existing_solution) {
             try memo.put(neighbor, candidate_solution);
-            try mark_distances(neighbor, n + 1, conns, memo);
+            try part1_mark_distances(neighbor, n + 1, conns, memo);
         }
     }
 }
