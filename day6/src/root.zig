@@ -10,6 +10,7 @@ const ConnectionError = error{
     InvalidNeighbor,
     NoMiddleLight,
 };
+const print = std.debug.print;
 
 const Connections = struct {
     neighbors: [4]?usize,
@@ -120,8 +121,7 @@ pub fn part1_challenge(conns: *const Map(usize, Connections), alloc: std.mem.All
     while (it.next()) |entry| {
         if (entry.value_ptr.num_neighbors() == 2) {
             const memo = &memos[corner_number];
-            try memo.put(entry.key_ptr.*, 0);
-            try part1_mark_distances(entry.key_ptr.*, 1, conns, memo);
+            try part1_mark_distances(entry.key_ptr.*, conns, memo, alloc);
             corner_number += 1;
             if (corner_number == 3) break;
         }
@@ -144,20 +144,28 @@ pub fn get_grid_dim(n: usize) usize {
     return @as(usize, @intFromFloat(@sqrt(@as(f64, @floatFromInt(n)))));
 }
 
-pub fn part1_mark_distances(light: usize, n: usize, conns: *const Map(usize, Connections), memo: *Map(usize, usize)) !void {
+pub fn part1_mark_distances(root: usize, conns: *const Map(usize, Connections), memo: *Map(usize, usize), alloc: std.mem.Allocator) !void {
     // Only need to travel N - 1 from a corner to find middle light
     const max_distance: usize = get_grid_dim(conns.count());
-    if (n >= max_distance) return;
 
-    const entry = conns.getPtr(light) orelse return ConnectionError.InvalidNeighbor;
-    for (entry.neighbors) |opt| {
-        const neighbor = opt orelse continue;
-        const light_memo = memo.get(light) orelse return ConnectionError.InvalidNeighbor;
-        const existing_solution = memo.get(neighbor) orelse max_distance;
-        const candidate_solution = light_memo + 1;
-        if (candidate_solution < existing_solution) {
-            try memo.put(neighbor, candidate_solution);
-            try part1_mark_distances(neighbor, n + 1, conns, memo);
+    var queue: Vec(usize) = .empty;
+    defer queue.deinit(alloc);
+    try memo.put(root, 0);
+    try queue.append(alloc, root);
+
+    var head: usize = 0;
+    while (head < queue.items.len) {
+        defer head += 1;
+        const light = queue.items[head];
+        const distance = memo.get(light) orelse return ConnectionError.InvalidNeighbor;
+        if (distance >= max_distance) continue;
+        const neighbors = conns.get(light) orelse return ConnectionError.InvalidNeighbor;
+        for (neighbors.neighbors) |neighbor_opt| {
+            const neighbor = neighbor_opt orelse break;
+            if (!memo.contains(neighbor)) {
+                try memo.put(neighbor, distance + 1);
+                try queue.append(alloc, neighbor);
+            }
         }
     }
 }
