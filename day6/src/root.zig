@@ -9,8 +9,34 @@ const ConnectionError = error{
     InvalidRow,
     InvalidNeighbor,
     NoMiddleLight,
+    No2026Found,
+    NoDistanceFromCorner,
+    NoOrientation,
 };
 const print = std.debug.print;
+
+pub const Coords = struct {
+    row: isize,
+    col: isize,
+
+    pub fn add(a: Coords, b: Coords) Coords {
+        return .{ .row = a.row + b.row, .col = a.col + b.col };
+    }
+
+    pub fn sub(a: Coords, b: Coords) Coords {
+        return .{ .row = a.row - b.row, .col = a.col - b.col };
+    }
+
+    pub fn orient(c: Coords, rotations: usize, mirrored: bool) Coords {
+        var out = c;
+        for (0..rotations) |_| {
+            // Copy first or else you alias lol
+            const prev = out;
+            out = .{ .row = prev.col, .col = -prev.row };
+        }
+        return if (mirrored) .{ .row = out.row, .col = -out.col } else out;
+    }
+};
 
 const Connections = struct {
     neighbors: [4]?usize,
@@ -109,6 +135,90 @@ pub fn distance_from_corners(light: usize, memos: *[3]Map(usize, usize)) ?[3]usi
     return .{ c1, c2, c3 };
 }
 
+pub fn part2_challenge(conns: *const Map(usize, Connections), ref: *const [3]Coords, search: usize, alloc: std.mem.Allocator) !Coords {
+    // Queue of (bottom, right) pairs which sandwich a light
+    var queue: Vec([2]usize) = .empty;
+    defer queue.deinit(alloc);
+    // Map from a light to its relative coordinates
+    var found: Map(usize, Coords) = .init(alloc);
+    defer found.deinit();
+
+    // Find a corner
+    var it = conns.iterator();
+    while (it.next()) |entry| {
+        if (entry.value_ptr.num_neighbors() == 2) {
+            // Seed `found` with a corner we can fill the grid from
+            try found.put(entry.key_ptr.*, .{ .row = 0, .col = 0 });
+
+            const bottom = entry.value_ptr.neighbors[0] orelse return ConnectionError.InvalidNeighbor;
+            try found.put(bottom, .{ .row = 1, .col = 0 });
+
+            const right = entry.value_ptr.neighbors[1] orelse return ConnectionError.InvalidNeighbor;
+            try found.put(right, .{ .row = 0, .col = 1 });
+
+            try queue.append(alloc, .{ bottom, right });
+            break;
+        }
+    }
+
+    // Fill in the grid using an arbitrary orientation starting from 0,0
+    // then later on try the different rotations/mirroring to align it with
+    // the provided points.
+    var head: usize = 0;
+    while (head < queue.items.len) {
+        defer head += 1;
+        const bottom, const right = queue.items[head];
+        const bottom_coords = found.get(bottom) orelse return ConnectionError.InvalidNeighbor;
+        const right_coords = found.get(right) orelse return ConnectionError.InvalidNeighbor;
+        const bottom_conns = conns.getPtr(bottom) orelse return ConnectionError.InvalidNeighbor;
+        const right_conns = conns.getPtr(right) orelse return ConnectionError.InvalidNeighbor;
+
+        // The light sandwiched by bottom and right
+        const target: Coords = .{ .row = bottom_coords.row, .col = right_coords.col };
+        // Bottom and right share two neighbors, the other is the corner which is already placed elsewhere
+        const common = outer: for (bottom_conns.neighbors) |bn_opt| {
+            const bn = bn_opt orelse continue;
+            for (right_conns.neighbors) |rn_opt| {
+                const rn = rn_opt orelse continue;
+                if (rn == bn and std.meta.eql(found.get(bn) orelse target, target)) break :outer bn;
+            }
+        } else return ConnectionError.InvalidNeighbor;
+        try found.put(common, target);
+
+        // The unplaced light below bottom pairs with common
+        for (bottom_conns.neighbors) |opt| {
+            const neighbor = opt orelse break;
+            if (found.contains(neighbor)) continue;
+            try found.put(neighbor, .{ .row = bottom_coords.row + 1, .col = bottom_coords.col });
+            try queue.append(alloc, .{ neighbor, common });
+        }
+
+        // The unplaced light right of right pairs with common
+        for (right_conns.neighbors) |opt| {
+            const neighbor = opt orelse break;
+            if (found.contains(neighbor)) continue;
+            try found.put(neighbor, .{ .row = right_coords.row, .col = right_coords.col + 1 });
+            try queue.append(alloc, .{ common, neighbor });
+        }
+    }
+
+    const target = found.get(search) orelse return ConnectionError.InvalidNeighbor;
+    var relative: [3]Coords = undefined;
+    for (&relative, 1..) |*rel, id| rel.* = found.get(id) orelse return ConnectionError.InvalidNeighbor;
+
+    for ([_]bool{ false, true }) |mirrored| {
+        for (0..4) |rotations| {
+            // Anchor light 1, then see if lights 2 and 3 agree
+            const shift = ref[0].sub(relative[0].orient(rotations, mirrored));
+            const matches = for (relative[1..], ref[1..]) |rel, real| {
+                if (!std.meta.eql(rel.orient(rotations, mirrored).add(shift), real)) break false;
+            } else true;
+            if (matches) return target.orient(rotations, mirrored).add(shift);
+        }
+    }
+    return ConnectionError.NoOrientation;
+}
+
 pub fn part1_challenge(conns: *const Map(usize, Connections), alloc: std.mem.Allocator) !usize {
     var memos: [3]Map(usize, usize) = @splat(.init(alloc));
     defer for (&memos) |*memo| memo.deinit();
@@ -132,7 +242,6 @@ pub fn part1_challenge(conns: *const Map(usize, Connections), alloc: std.mem.All
     while (key_iter.next()) |k| {
         const c1, const c2, const c3 = distance_from_corners(k.*, &memos) orelse continue;
         if (c1 == c2 and c2 == c3) {
-            std.debug.print("{d}: ({d}, {d}, {d})\n", .{ k.*, c1, c2, c3 });
             return k.*;
         }
     }
@@ -183,6 +292,6 @@ test "update connection works" {
     }
     for (rows) |row| {
         const e = connections.getEntry(row.light) orelse break;
-        std.debug.print("{d} -> {any}\n", .{ e.key_ptr.*, e.value_ptr.* });
+        print("{d} -> {any}\n", .{ e.key_ptr.*, e.value_ptr.* });
     }
 }

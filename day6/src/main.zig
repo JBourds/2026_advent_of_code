@@ -24,5 +24,22 @@ pub fn main(init: std.process.Init) !void {
     const middle: usize = try day6.part1_challenge(&connections, arena);
     try stdout_writer.print("Part 1: Middle light is {d}\n", .{middle});
 
+    const inputs = [_]day6.Coords{
+        .{ .row = 47, .col = 30 },
+        .{ .row = 29, .col = 59 },
+        .{ .row = 56, .col = 35 },
+    };
+    const search: usize = 2026;
+
+    // const inputs = [_]day6.Coords{
+    //     .{ .row = 11, .col = 20 },
+    //     .{ .row = 10, .col = 22 },
+    //     .{ .row = 12, .col = 20 },
+    // };
+    // const search: usize = 7;
+    //
+    const coords: day6.Coords = try day6.part2_challenge(&connections, &inputs, search, arena);
+    try stdout_writer.print("Part 2: Coords for light with ID 2026 are: {any}\n", .{coords});
+
     try stdout_writer.flush();
 }
