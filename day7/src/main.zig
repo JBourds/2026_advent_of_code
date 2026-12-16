@@ -16,15 +16,14 @@ pub fn main(init: std.process.Init) !void {
         return InputError.NoInputFile;
     }
 
-    var lines = try day7.parse_input(Io.Dir.cwd(), args[1], io, arena);
-    defer lines.deinit(arena);
-    for (lines.items) |line| {
-        print("{any}\n", .{line});
-    }
+    var rows = try day7.parse_input(Io.Dir.cwd(), args[1], io, arena);
+    defer rows.deinit(arena);
 
     var stdout_buffer: [1024]u8 = undefined;
     var stdout_file_writer: Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
     const stdout_writer = &stdout_file_writer.interface;
+    const res = try day7.part1_challenge(rows.items, arena);
+    try stdout_writer.print("Part 1) {}\n", .{res});
 
     try stdout_writer.flush();
 }
