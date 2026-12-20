@@ -141,6 +141,10 @@ pub fn print_matrix(mat: []f64, cols: usize) void {
     std.debug.print("\n", .{});
 }
 
+fn is_zero(num: f64) bool {
+    return @abs(num) < 0.0001;
+}
+
 const Solver = struct {
     // 0-indexed column map
     col_map: *const StrMap(u32),
@@ -260,41 +264,53 @@ const Solver = struct {
 
     fn gaussian_elimination(mat: []f64, rows: usize, cols: usize) !void {
         // Modifies matrix to be upper-triangular
-        for (0..rows) |row| {
+        // We may have more columns than rows, since each equation can
+        // introduce multiple variables.
+        var col: usize = 0;
+        var row: usize = 0;
+        while (row < rows and col < cols - 1) {
+            const dst = Solver.get_row(mat, cols, row);
             // Find the maximal pivot element
-            var pivot_element: ?f64 = null;
-            var pivot_row: ?usize = null;
-            for (row..rows) |i| {
+            var pivot_element: f64 = dst[col];
+            var pivot_row: usize = row;
+            var i = row + 1;
+            while (i < rows) {
                 const row_vec = Solver.get_row(mat, cols, i);
-                if (pivot_row == null or @abs(row_vec[row]) > @abs(pivot_element.?)) {
-                    pivot_element = row_vec[row];
+                if (@abs(row_vec[col]) > @abs(pivot_element)) {
+                    pivot_element = row_vec[col];
                     pivot_row = i;
                 }
+                i += 1;
             }
-            print("pivot row: {d}\n", .{pivot_row.?});
+            // No pivot, this will be a free variable we can arbitrarily
+            // assign later
+            if (is_zero(pivot_element)) {
+                col += 1;
+                continue;
+            }
 
             // Swap the pivot element then reduce rows below it
-            if (pivot_row) |piv_row| {
-                const dst = Solver.get_row(mat, cols, row);
-                if (piv_row != row) {
-                    const s2 = Solver.get_row(mat, cols, piv_row);
-                    for (0..dst.len) |i| {
-                        const tmp = dst[i];
-                        dst[i] = s2[i];
-                        s2[i] = tmp;
-                    }
-                }
-
-                // Reduce the rows below this one
-                for (row + 1..rows) |row_index| {
-                    const row_to_reduce = Solver.get_row(mat, cols, row_index);
-                    const piv_scalar = row_to_reduce[row];
-                    for (0..row_to_reduce.len) |i| {
-                        row_to_reduce[i] *= pivot_element.?;
-                        row_to_reduce[i] -= dst[i] * piv_scalar;
-                    }
+            if (pivot_row != row) {
+                const s2 = Solver.get_row(mat, cols, pivot_row);
+                for (0..dst.len) |j| {
+                    const tmp = dst[j];
+                    dst[j] = s2[j];
+                    s2[j] = tmp;
                 }
             }
+
+            // Reduce the rows below this one
+            for (row + 1..rows) |row_index| {
+                const row_to_reduce = Solver.get_row(mat, cols, row_index);
+                const piv_scalar = row_to_reduce[col];
+                const factor = piv_scalar / pivot_element;
+                for (0..row_to_reduce.len) |j| {
+                    row_to_reduce[j] -= factor * dst[j];
+                }
+            }
+
+            col += 1;
+            row += 1;
         }
     }
 
