@@ -22,8 +22,18 @@ pub fn main(init: std.process.Init) !void {
     var stdout_buffer: [1024]u8 = undefined;
     var stdout_file_writer: Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
     const stdout_writer = &stdout_file_writer.interface;
-    const res = try day7.part1_challenge(rows.items, arena);
-    try stdout_writer.print("Part 1) {}\n", .{res});
+    const locations = try day7.part1_challenge(rows.items, arena);
+
+    const needles = [_][]const u8{
+        "SHOVEL", "X",
+    };
+    for (needles, 1..) |needle, part| {
+        if (locations.get(needle)) |loc| {
+            try stdout_writer.print("Part {d}) {any}\n", .{ part, loc });
+        } else {
+            try stdout_writer.print("Part {d}) NO ANSWER\n", .{part});
+        }
+    }
 
     try stdout_writer.flush();
 }
