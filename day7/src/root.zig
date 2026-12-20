@@ -201,17 +201,20 @@ const Solver = struct {
         const dst_col = try self.get_col(loc);
         const a_col = try self.get_col(bet.a);
         const b_col = try self.get_col(bet.b);
-        var x_row = self.get_x_row(self.curr);
-        var y_row = self.get_y_row(self.curr);
         const coeff_idx = self.ncols() - 1;
+
+        var x_row = self.get_x_row(self.curr);
         x_row[coeff_idx] = 0;
         x_row[dst_col] = -2;
         x_row[a_col] = 1;
         x_row[b_col] = 1;
+
+        var y_row = self.get_y_row(self.curr);
         y_row[coeff_idx] = 0;
-        x_row[dst_col] = -2;
-        x_row[a_col] = 1;
-        x_row[b_col] = 1;
+        y_row[dst_col] = -2;
+        y_row[a_col] = 1;
+        y_row[b_col] = 1;
+
         self.curr += 1;
     }
 
