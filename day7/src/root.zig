@@ -92,6 +92,7 @@ const InputError = error{
 const SolverError = error{
     OutOfRows,
     UnknownColumn,
+    Contradiction,
 };
 
 fn parse_coords(src: []const u8) !Coords {
@@ -315,31 +316,34 @@ const Solver = struct {
     }
 
     fn back_substitution(solution: []f64, mat: []f64) !void {
-        // We assume matrix is upper-triangular so we can determine the
-        // solutions to the bottom rows first and plug them in as we iterate
-        // backwards through the matrix
         const cols = solution.len + 1;
         const rows = mat.len / cols;
-        for (1..rows + 1) |offset| {
-            const row = rows - offset;
-            const row_vec = Solver.get_row(mat, cols, row);
-
-            var lhs_sum: f64 = 0;
-            for (row + 1..solution.len) |col_idx| {
-                lhs_sum += row_vec[col_idx] * solution[col_idx];
+        var row: usize = rows;
+        while (row != 0) {
+            row -= 1;
+            const curr = Solver.get_row(mat, cols, row);
+            const rhs_sum = curr[cols - 1];
+            const found_leftmost =
+                for (0..solution.len) |col| {
+                    if (is_zero(curr[col])) continue;
+                    // Use substitution to sum the columns to the RHS of our pivot
+                    var lhs_sum: f64 = 0;
+                    for (col + 1..cols - 1) |i| {
+                        lhs_sum += curr[i] * solution[i];
+                    }
+                    solution[col] = (rhs_sum - lhs_sum) / curr[col];
+                    break true;
+                } else false;
+            if (!found_leftmost and rhs_sum != 0) {
+                return SolverError.Contradiction;
             }
-            const rhs = row_vec[cols - 1];
-            const col_scalar = row_vec[row];
-            solution[row] = (rhs - lhs_sum) / col_scalar;
         }
     }
 
     pub fn solve(self: *Solver, alloc: std.mem.Allocator) !StrMap(Coords) {
         const rows = self.nrows();
         const cols = self.ncols();
-        self.print_x();
         try Solver.gaussian_elimination(self.X(), rows, cols);
-        self.print_x();
         try Solver.gaussian_elimination(self.Y(), rows, cols);
 
         const nvars = cols - 1;
@@ -348,7 +352,6 @@ const Solver = struct {
         @memset(solutions, 0);
         const x_solutions = solutions[0..nvars];
         try Solver.back_substitution(x_solutions, self.X());
-        self.print_x();
         const y_solutions = solutions[nvars .. nvars + nvars];
         try Solver.back_substitution(y_solutions, self.Y());
 
@@ -358,7 +361,6 @@ const Solver = struct {
         while (it.next()) |entry| {
             const x = x_solutions[entry.value_ptr.*];
             const y = y_solutions[entry.value_ptr.*];
-            print("{s}: ({d}, {d})\n", .{ entry.key_ptr.*, @trunc(x), @trunc(y) });
             try found.put(entry.key_ptr.*, .{ .x = @trunc(x), .y = @trunc(y) });
         }
         return found;
